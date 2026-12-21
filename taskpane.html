@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Email Corrector</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>
+  :root { --blue:#0F6CBD; --blue-d:#0C5A9E; --line:#E1E1E1; --muted:#616161; --text:#242424; --bg:#FFFFFF; --soft:#F5F5F5; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:13px/1.45 "Segoe UI", Aptos, -apple-system, Arial, sans-serif; color:var(--text); background:var(--bg); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:15px; font-weight:600; margin:0; }
+  .icon-btn { border:0; background:none; cursor:pointer; padding:4px 6px; border-radius:4px; color:var(--muted); font-size:13px; }
+  .icon-btn:hover { background:var(--soft); }
+  section { padding:12px 14px; }
+  label.cap { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  .seg { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .seg button { border:1px solid var(--line); background:#fff; border-radius:4px; padding:6px 4px; cursor:pointer; font:inherit; color:var(--text); }
+  .seg button.on { border-color:var(--blue); color:var(--blue); background:#EBF3FC; font-weight:600; }
+  input[type=text], input[type=password], select, textarea {
+    width:100%; font:inherit; color:var(--text); border:1px solid #D1D1D1; border-radius:4px; padding:6px 8px; background:#fff; }
+  input:focus, select:focus, textarea:focus { outline:2px solid #B4D6FA; border-color:var(--blue); }
+  .btn { border:1px solid #D1D1D1; background:#fff; color:var(--text); border-radius:4px; padding:7px 12px; font:inherit; cursor:pointer; }
+  .btn:hover { background:var(--soft); }
+  .btn.primary { background:var(--blue); border-color:var(--blue); color:#fff; font-weight:600; }
+  .btn.primary:hover { background:var(--blue-d); }
+  .btn:disabled { opacity:.55; cursor:default; }
+  .full { width:100%; margin-top:12px; }
+  .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+  #status { margin-top:10px; font-size:12px; min-height:16px; }
+  #status.err { color:#B10E1C; }
+  #status.ok { color:#0E7A0D; }
+  .row { display:flex; align-items:center; justify-content:space-between; margin:14px 0 6px; font-size:12px; color:var(--muted); }
+  .row label { display:flex; align-items:center; gap:5px; cursor:pointer; }
+  .box { border:1px solid var(--line); border-radius:4px; padding:10px; white-space:pre-wrap; word-wrap:break-word; min-height:80px; max-height:52vh; overflow:auto; background:#fff; }
+  textarea.box { resize:vertical; display:block; }
+  del { color:#A4262C; background:#FDE7E9; text-decoration:line-through; }
+  ins { color:#0E5C0D; background:#DFF6DD; text-decoration:none; }
+  del + ins { margin-left:2px; }
+  .actions { display:flex; gap:8px; margin-top:10px; }
+  .actions .btn.primary { flex:1; }
+  .spinner { display:inline-block; width:12px; height:12px; border:2px solid rgba(255,255,255,.5); border-top-color:#fff; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Email Corrector</h1>
+  <button class="icon-btn" id="openSettings" title="Settings">&#9881; Settings</button>
+</header>
+
+<section id="mainView">
+  <label class="cap">Style</label>
+  <div class="seg" id="tone">
+    <button data-tone="grammar">Grammar only</button>
+    <button data-tone="professional" class="on">Professional</button>
+    <button data-tone="polite">Polite</button>
+    <button data-tone="concise">Shorter</button>
+  </div>
+
+  <label class="cap" for="extra">Extra instruction (optional)</label>
+  <input type="text" id="extra" placeholder="e.g. say payment will be released by 23 Dec">
+
+  <button class="btn primary full" id="go">Correct my email</button>
+  <div class="hint">Corrects the text you select. If nothing is selected, it corrects your whole draft (signature and earlier emails are left as they are).</div>
+  <div id="status"></div>
+
+  <div id="result" hidden>
+    <div class="row">
+      <span id="resultLabel">Suggested version</span>
+      <label><input type="checkbox" id="showChanges" checked> Show changes</label>
+    </div>
+    <div id="diffView" class="box"></div>
+    <textarea id="editView" class="box" rows="10" hidden></textarea>
+    <div class="actions">
+      <button class="btn primary" id="apply">Replace in email</button>
+      <button class="btn" id="copy">Copy</button>
+    </div>
+    <div class="hint">Untick "Show changes" to edit the text before replacing.</div>
+  </div>
+
+  <button class="btn full" id="undo" hidden>Undo replace</button>
+</section>
+
+<section id="settingsView" hidden>
+  <label class="cap" for="apiKey">Claude API key</label>
+  <input type="password" id="apiKey" placeholder="sk-ant-..." autocomplete="off">
+  <div class="hint">Create one at console.anthropic.com &rarr; API keys. It is stored in your mailbox settings and sent only to api.anthropic.com.</div>
+
+  <label class="cap" for="model">Model</label>
+  <select id="model">
+    <option value="claude-sonnet-5-5">Best quality (Claude Sonnet)</option>
+    <option value="claude-haiku-5-5">Fastest (Claude Haiku)</option>
+  </select>
+
+  <label class="cap" for="spelling">Spelling</label>
+  <select id="spelling">
+    <option value="British">British English</option>
+    <option value="American">American English</option>
+  </select>
+
+  <div class="actions" style="margin-top:16px">
+    <button class="btn primary" id="saveSettings">Save</button>
+    <button class="btn" id="closeSettings">Back</button>
+  </div>
+  <div id="settingsStatus" class="hint"></div>
+</section>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- state ----------
+  var S = {
+    tone: "professional",
+    mode: null,          // "selection" | "draft"
+    source: "body",      // selection source: "body" | "subject"
+    original: "",        // text sent for correction
+    corrected: "",       // text returned (may be edited by user)
+    baseStyle: "",
+    undoHtml: null
+  };
+  var DEFAULT_STYLE = "font-family: Aptos, Calibri, Arial, sans-serif; font-size: 12pt; color: rgb(0, 0, 0);";
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---------- Outlook helpers ----------
+  function hasOutlook() {
+    return typeof Office !== "undefined" && Office.context && Office.context.mailbox && Office.context.mailbox.item;
+  }
+  function item() { return Office.context.mailbox.item; }
+  function call(fn) {
+    return new Promise(function (resolve, reject) {
+      try {
+        fn(function (r) {
+          if (r.status === Office.AsyncResultStatus.Succeeded) resolve(r.value);
+          else reject(new Error((r.error && r.error.message) || "Outlook could not complete the action."));
+        });
+      } catch (e) { reject(e); }
+    });
+  }
+  function getSelectionData() {
+    if (!item().getSelectedDataAsync) return Promise.resolve(null);
+    return call(function (cb) { item().getSelectedDataAsync(Office.CoercionType.Text, cb); })
+      .catch(function () { return null; });
+  }
+  function getBodyHtml() { return call(function (cb) { item().body.getAsync(Office.CoercionType.Html, cb); }); }
+  function setBodyHtml(html) { return call(function (cb) { item().body.setAsync(html, { coercionType: Office.CoercionType.Html }, cb); }); }
+  function setSelection(data, coercion) { return call(function (cb) { item().setSelectedDataAsync(data, { coercionType: coercion }, cb); }); }
+
+  // ---------- settings ----------
+  function getSetting(k) {
+    try {
+      if (hasOutlook() && Office.context.roamingSettings) {
+        var v = Office.context.roamingSettings.get(k);
+        if (v !== undefined && v !== null && v !== "") return v;
+      }
+    } catch (e) {}
+    try { return localStorage.getItem("ec_" + k); } catch (e) { return null; }
+  }
+  function saveSettings(obj) {
+    return new Promise(function (resolve) {
+      Object.keys(obj).forEach(function (k) { try { localStorage.setItem("ec_" + k, obj[k]); } catch (e) {} });
+      if (hasOutlook() && Office.context.roamingSettings) {
+        var rs = Office.context.roamingSettings;
+        Object.keys(obj).forEach(function (k) { rs.set(k, obj[k]); });
+        rs.saveAsync(function () { resolve(); });
+      } else resolve();
+    });
+  }
+
+  // ---------- HTML <-> text ----------
+  var BLOCK = /^(DIV|P|LI|UL|OL|H[1-6]|TABLE|TBODY|TR|TD|BLOCKQUOTE|PRE|SECTION|ARTICLE|HEADER|FOOTER)$/;
+  var SKIP = /^(STYLE|SCRIPT|HEAD|TITLE|META|LINK|XML)$/;
+
+  function parse(html) {
+    return new DOMParser().parseFromString("<!DOCTYPE html><html><body>" + html + "</body></html>", "text/html").body;
+  }
+  function hasBlockInside(el) {
+    var all = el.getElementsByTagName("*");
+    for (var i = 0; i < all.length; i++) if (BLOCK.test(all[i].tagName) || all[i].tagName === "BR") return true;
+    return false;
+  }
+  function cleanText(s) {
+    return s.replace(/\u00a0/g, " ")
+      .split("\n").map(function (l) { return l.replace(/[ \t]+/g, " ").trim(); }).join("\n")
+      .replace(/\n{3,}/g, "\n\n").trim();
+  }
+  // Returns { text, leaves:[{text, html}] }
+  function htmlToText(html) {
+    var root = parse(html), out = "", leaves = [];
+    function nl() { if (out.length && out.charAt(out.length - 1) !== "\n") out += "\n"; }
+    function walk(n) {
+      if (n.nodeType === 3) { out += n.nodeValue.replace(/[\r\n\t ]+/g, " "); return; }
+      if (n.nodeType !== 1 || SKIP.test(n.tagName)) return;
+      if (n.tagName === "BR") { out += "\n"; return; }
+      var block = BLOCK.test(n.tagName);
+      if (block) {
+        nl();
+        if (!hasBlockInside(n)) {
+          var t = cleanText(n.textContent || "");
+          if (t) leaves.push({ text: t, html: n.outerHTML });
+        }
+      }
+      if (n.tagName === "LI") out += "\u2022 ";
+      for (var c = n.firstChild; c; c = c.nextSibling) walk(c);
+      if (block) nl();
+    }
+    walk(root);
+    return { text: cleanText(out), leaves: leaves };
+  }
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function findBaseStyle(html) {
+    var root = parse(html);
+    var els = root.querySelectorAll("[style]");
+    for (var i = 0; i < els.length; i++) {
+      var st = els[i].getAttribute("style") || "";
+      if (/font-family|font-size/i.test(st)) {
+        var keep = st.split(";").filter(function (p) { return /^\s*(font-family|font-size|color)\s*:/i.test(p); }).join(";");
+        if (keep) return keep + ";";
+      }
+    }
+    return DEFAULT_STYLE;
+  }
+  // Build HTML lines; unchanged lines reuse their original HTML (keeps @mentions, bold, links).
+  function textToHtml(text, leaves, style) {
+    var used = {};
+    return text.split("\n").map(function (line) {
+      var t = line.trim();
+      if (!t) return '<div style="' + style + '"><br></div>';
+      if (leaves) {
+        for (var i = 0; i < leaves.length; i++) {
+          if (!used[i] && leaves[i].text === t) { used[i] = true; return leaves[i].html; }
+        }
+      }
+      return '<div style="' + style + '">' + esc(line) + "</div>";
+    }).join("");
+  }
+
+  // Split the draft body into: head | part you wrote | signature + earlier emails
+  var MARKERS = [
+    /<div[^>]*\bid=["']?Signature/i,
+    /<div[^>]*\bid=["']?appendonsend/i,
+    /<div[^>]*\bid=["']?divRplyFwdMsg/i,
+    /<div[^>]*\bid=["']?mail-editor-reference-message-container/i,
+    /<div[^>]*\bclass=["']?[^"'>]*gmail_quote/i,
+    /<hr[\s>\/]/i,
+    /-{2,}\s*Original Message\s*-{2,}/i,
+    /<div[^>]*style=["'][^"']*border-top:\s*solid\s*#E1E1E1/i,
+    /<blockquote/i
+  ];
+  function splitDraft(html) {
+    var open = html.match(/<body[^>]*>/i);
+    var start = open ? open.index + open[0].length : 0;
+    var cut = html.length;
+    var close = html.slice(start).search(/<\/body>/i);
+    if (close >= 0) cut = start + close;
+    var after = html.slice(start);
+    MARKERS.forEach(function (re) {
+      var m = after.search(re);
+      if (m >= 0) {
+        var idx = start + m;
+        if (html.charAt(idx) !== "<") { var lt = html.lastIndexOf("<", idx); if (lt >= start) idx = lt; }
+        if (idx < cut) cut = idx;
+      }
+    });
+    return { head: html.slice(0, start), edit: html.slice(start, cut), tail: html.slice(cut) };
+  }
+
+  // ---------- Claude ----------
+  var TONES = {
+    grammar: "Fix only grammar, spelling, punctuation and capitalisation. Change as few words as possible and do not rephrase sentences that are already correct.",
+    professional: "Fix all errors and make the email read clearly and professionally, suitable for finance and management communication. Keep about the same length.",
+    polite: "Fix all errors and make the email courteous and warm while staying professional. Keep it brief.",
+    concise: "Fix all errors and make the email shorter and more direct. Remove filler words but keep every fact."
+  };
+  function buildSystem(tone, spelling) {
+    return [
+      "You correct business emails written by an accountant at a company in Dubai, UAE.",
+      "Task: " + TONES[tone],
+      "Rules:",
+      "- Keep the meaning and every fact exactly: names, @mentions, amounts and currency (AED), dates, invoice, PO, voucher and reference numbers, percentages.",
+      "- Do not add new information, commitments, dates or apologies that are not in the original.",
+      "- Keep the greeting line and the sign-off and name lines. Leave the greeting exactly as written if it is already correct.",
+      "- Keep the same paragraph and line-break structure.",
+      "- Use " + spelling + " English spelling and write in the same language as the original.",
+      "- If the text is already correct, return it unchanged.",
+      "- Output ONLY the corrected text, without the <email> tags, quotes, headings, notes or markdown."
+    ].join("\n");
+  }
+  function tidyOutput(s) {
+    s = s.replace(/^\s*```[a-z]*\s*\n?/i, "").replace(/\n?```\s*$/i, "");
+    s = s.replace(/<\/?email>/gi, "");
+    var lines = s.split("\n");
+    if (lines.length > 1 && /^(here('s| is)|corrected)[^\n]*:\s*$/i.test(lines[0].trim())) lines.shift();
+    return cleanText(lines.join("\n"));
+  }
+  function correct(text, tone, extra) {
+    var key = getSetting("apiKey");
+    if (!key) return Promise.reject({ needKey: true });
+    var model = getSetting("model") || "claude-sonnet-5-5";
+    var spelling = getSetting("spelling") || "British";
+    var user = (extra ? "Extra instruction from the writer: " + extra + "\n\n" : "") + "<email>\n" + text + "\n</email>";
+    return fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true"
+      },
+      body: JSON.stringify({
+        model: model,
+        max_tokens: Math.min(8000, 600 + Math.ceil(text.length / 2)),
+        system: buildSystem(tone, spelling),
+        messages: [{ role: "user", content: user }]
+      })
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok) {
+          var m = (j.error && j.error.message) || "";
+          if (res.status === 401) throw new Error("The API key was not accepted. Check it in Settings.");
+          if (res.status === 429) throw new Error("Too many requests. Wait a few seconds and try again.");
+          if (res.status >= 500) throw new Error("Claude is busy right now. Try again in a moment.");
+          throw new Error(m || "Request failed (" + res.status + ").");
+        }
+        var out = (j.content || []).filter(function (b) { return b.type === "text"; }).map(function (b) { return b.text; }).join("");
+        return tidyOutput(out);
+      });
+    }, function () {
+      throw new Error("Could not reach Claude. Check your internet connection.");
+    });
+  }
+
+  // ---------- word diff ----------
+  function tokens(s) { return s.match(/\s+|[^\s]+/g) || []; }
+  function diffOps(a, b) {
+    var A = tokens(a), B = tokens(b), n = A.length, m = B.length, W = m + 1;
+    if (n * m > 4000000) return null;
+    var dp = new Uint32Array((n + 1) * W);
+    for (var i = n - 1; i >= 0; i--)
+      for (var j = m - 1; j >= 0; j--)
+        dp[i * W + j] = A[i] === B[j] ? dp[(i + 1) * W + j + 1] + 1 : Math.max(dp[(i + 1) * W + j], dp[i * W + j + 1]);
+    var ops = []; i = 0; j = 0;
+    while (i < n && j < m) {
+      if (A[i] === B[j]) { ops.push(["=", A[i]]); i++; j++; }
+      else if (dp[(i + 1) * W + j] >= dp[i * W + j + 1]) { ops.push(["-", A[i]]); i++; }
+      else { ops.push(["+", B[j]]); j++; }
+    }
+    while (i < n) ops.push(["-", A[i++]]);
+    while (j < m) ops.push(["+", B[j++]]);
+    // group changes so a phrase shows as one deletion followed by one insertion
+    var res = [], k = 0;
+    while (k < ops.length) {
+      if (ops[k][0] === "=") {
+        if (res.length && res[res.length - 1][0] === "=") res[res.length - 1][1] += ops[k][1]; else res.push(ops[k].slice());
+        k++; continue;
+      }
+      var del = "", ins = "";
+      while (k < ops.length) {
+        var t = ops[k][0], s = ops[k][1];
+        if (t === "-") del += s;
+        else if (t === "+") ins += s;
+        else if (/^[ \t]+$/.test(s) && k + 1 < ops.length && ops[k + 1][0] !== "=") { del += s; ins += s; }
+        else break;
+        k++;
+      }
+      if (del) res.push(["-", del]);
+      if (ins) res.push(["+", ins]);
+    }
+    return res;
+  }
+  function renderDiff(a, b) {
+    var ops = diffOps(a, b);
+    if (!ops) return esc(b);
+    return ops.map(function (o) {
+      if (o[0] === "=") return esc(o[1]);
+      if (o[0] === "-") return /^\s+$/.test(o[1]) ? "" : "<del>" + esc(o[1]) + "</del>";
+      return "<ins>" + esc(o[1]) + "</ins>";
+    }).join("");
+  }
+
+  // ---------- UI ----------
+  function status(msg, kind) {
+    var el = $("status");
+    el.className = kind || "";
+    el.textContent = msg || "";
+  }
+  function busy(on) {
+    var b = $("go");
+    b.disabled = on;
+    b.innerHTML = on ? '<span class="spinner"></span>Correcting…' : "Correct my email";
+  }
+  function showResult() {
+    $("result").hidden = false;
+    var same = S.corrected === S.original;
+    $("resultLabel").textContent = same ? "No changes needed" : (S.mode === "selection" ? "Suggested version of your selection" : "Suggested version of your draft");
+    $("apply").disabled = same;
+    if ($("showChanges").checked) {
+      $("diffView").innerHTML = renderDiff(S.original, S.corrected);
+      $("diffView").hidden = false; $("editView").hidden = true;
+    } else {
+      $("editView").value = S.corrected;
+      $("editView").hidden = false; $("diffView").hidden = true;
+    }
+  }
+  function showSettings(msg) {
+    $("apiKey").value = getSetting("apiKey") || "";
+    $("model").value = getSetting("model") || "claude-sonnet-5-5";
+    $("spelling").value = getSetting("spelling") || "British";
+    $("settingsStatus").textContent = msg || "";
+    $("mainView").hidden = true; $("settingsView").hidden = false;
+  }
+  function showMain() { $("settingsView").hidden = true; $("mainView").hidden = false; }
+
+  function onCorrect() {
+    if (!hasOutlook()) { status("Open this from an email you are writing in Outlook.", "err"); return; }
+    status(""); $("result").hidden = true; busy(true);
+    var bodyHtml;
+    getBodyHtml().then(function (html) {
+      bodyHtml = html;
+      S.baseStyle = findBaseStyle(splitDraft(html).edit || html);
+      return getSelectionData();
+    }).then(function (sel) {
+      var selText = sel && sel.data ? cleanText(sel.data) : "";
+      if (selText) {
+        S.mode = "selection"; S.source = sel.sourceProperty || "body"; S.original = selText;
+      } else {
+        S.mode = "draft";
+        S.original = htmlToText(splitDraft(bodyHtml).edit).text;
+      }
+      if (!S.original) throw new Error("Nothing to correct yet. Type your email first.");
+      if (S.original.length > 20000) throw new Error("This text is very long. Select just the part you wrote and try again.");
+      return correct(S.original, S.tone, $("extra").value.trim());
+    }).then(function (out) {
+      busy(false);
+      if (!out) throw new Error("No text came back. Please try again.");
+      S.corrected = out;
+      showResult();
+      status(S.corrected === S.original ? "Your text already looks good." : "Review the changes, then click Replace in email.", "ok");
+    }).catch(function (e) {
+      busy(false);
+      if (e && e.needKey) { showSettings("Add your Claude API key to start."); return; }
+      status((e && e.message) || "Something went wrong.", "err");
+    });
+  }
+
+  function onApply() {
+    if (!$("editView").hidden) S.corrected = cleanText($("editView").value);
+    $("apply").disabled = true;
+    getBodyHtml().then(function (html) {
+      if (S.mode === "selection") {
+        return getSelectionData().then(function (sel) {
+          var now = sel && sel.data ? cleanText(sel.data) : "";
+          if (now !== S.original) throw new Error("Your selection changed. Select the text again and click Correct my email.");
+          S.undoHtml = html;
+          if (S.source === "subject") return setSelection(S.corrected.replace(/\s*\n\s*/g, " "), Office.CoercionType.Text);
+          var lines = S.corrected.split("\n").map(esc).join("<br>");
+          return setSelection('<span style="' + S.baseStyle + '">' + lines + "</span>", Office.CoercionType.Html);
+        });
+      }
+      var parts = splitDraft(html);
+      var info = htmlToText(parts.edit);
+      if (info.text !== S.original) throw new Error("The draft changed after it was corrected. Click Correct my email again.");
+      S.undoHtml = html;
+      return setBodyHtml(parts.head + textToHtml(S.corrected, info.leaves, S.baseStyle) + parts.tail);
+    }).then(function () {
+      status("Replaced in your email.", "ok");
+      $("result").hidden = true;
+      $("undo").hidden = false;
+    }).catch(function (e) {
+      $("apply").disabled = false;
+      status((e && e.message) || "Could not replace the text.", "err");
+    });
+  }
+
+  function onUndo() {
+    if (!S.undoHtml) return;
+    setBodyHtml(S.undoHtml).then(function () {
+      S.undoHtml = null; $("undo").hidden = true;
+      status("Your original text is back.", "ok");
+    }).catch(function (e) { status((e && e.message) || "Could not undo.", "err"); });
+  }
+
+  function onCopy() {
+    var text = $("editView").hidden ? S.corrected : $("editView").value;
+    var done = function () { status("Copied.", "ok"); };
+    var fallback = function () {
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); done(); } catch (e) { status("Copy failed. Untick Show changes and copy manually.", "err"); }
+      document.body.removeChild(ta);
+    };
+    try { navigator.clipboard.writeText(text).then(done, fallback); } catch (e) { fallback(); }
+  }
+
+  function init() {
+    Array.prototype.forEach.call(document.querySelectorAll("#tone button"), function (b) {
+      b.addEventListener("click", function () {
+        Array.prototype.forEach.call(document.querySelectorAll("#tone button"), function (x) { x.classList.remove("on"); });
+        b.classList.add("on"); S.tone = b.getAttribute("data-tone");
+      });
+    });
+    $("go").addEventListener("click", onCorrect);
+    $("apply").addEventListener("click", onApply);
+    $("undo").addEventListener("click", onUndo);
+    $("copy").addEventListener("click", onCopy);
+    $("showChanges").addEventListener("change", function () {
+      if (!$("editView").hidden) S.corrected = cleanText($("editView").value);
+      showResult();
+    });
+    $("openSettings").addEventListener("click", function () { showSettings(); });
+    $("closeSettings").addEventListener("click", showMain);
+    $("saveSettings").addEventListener("click", function () {
+      var key = $("apiKey").value.trim();
+      if (!key) { $("settingsStatus").textContent = "Enter your API key."; return; }
+      saveSettings({ apiKey: key, model: $("model").value, spelling: $("spelling").value }).then(function () {
+        showMain(); status("Settings saved.", "ok");
+      });
+    });
+    if (!getSetting("apiKey")) showSettings("Add your Claude API key to start.");
+  }
+
+  // expose helpers for testing
+  window.__ec = { htmlToText: htmlToText, splitDraft: splitDraft, textToHtml: textToHtml, diffOps: diffOps, tidyOutput: tidyOutput, findBaseStyle: findBaseStyle };
+
+  var started = false;
+  function start() { if (!started) { started = true; init(); } }
+  if (typeof Office !== "undefined" && Office.onReady) Office.onReady(start);
+  else document.addEventListener("DOMContentLoaded", start);
+})();
+</script>
+</body>
+</html>
